@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 
-if [ -z "$BASH_VERSINFO" ] || [ "$BASH_VERSINFO" -lt 4 ]; then
-    echo "Bash version 4 or higher is required"
-    # if macos, install bash via homebrew and run this script with the full path to the new bash
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        echo "On macOS, install bash via macports or homebrew and try again."
-    fi
-    exit 1
-fi
-
 SCRIPTDIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 #echo SCRIPTDIR: $SCRIPTDIR
 
@@ -88,14 +79,14 @@ function texi_table
     if  [ -n "$TABLE3" ]; then
         echo "@multitable @columnfractions .2 .3 .5" >> $TABLEFILE
         echo -en "@item @b{Type}\n@tab @b{Name}\n@tab @b{Description}\n" >> $TABLEFILE
-        echo "$TABLE3" | sed 's:^:@item :g' | sed 's:|:\n@tab :g' >> $TABLEFILE
+        echo "$TABLE3" | sed 's:^:@item :g' | sed $'s:|:\\\n@tab :g' >> $TABLEFILE
         echo -en "@end multitable\n\n" >> $TABLEFILE
     fi
 
     if  [ -n "$TABLE4" ]; then
         echo "@multitable @columnfractions .2 .3 .1 .4" >> $TABLEFILE
         echo -en "@item @b{Type}\n@tab @b{Name}\n@tab @b{Version}\n@tab @b{Description}\n" >> $TABLEFILE
-        echo "$TABLE4" | sed 's:^:@item :g' | sed 's:|:\n@tab :g' >> $TABLEFILE
+        echo "$TABLE4" | sed 's:^:@item :g' | sed $'s:|:\\\n@tab :g' >> $TABLEFILE
         echo -en "@end multitable\n\n" >> $TABLEFILE
     fi
 
@@ -337,10 +328,8 @@ for F in `find $SOURCE -iname "*.c" -exec grep -lin snapshot {} \;`; do
 
 #if there are two or more tables in the same file, we use a different/new method
 
-        # read grep hits into an array (each entry in the array contains multiple lines)
-        readarray -t tabarray <<< `grep -i "snapshot module" $F`
-
-        for I in "${tabarray[@]}"; do
+        # Process each matching line without Bash 4's readarray.
+        while IFS= read -r I; do
 
 #            echo ARRAY:"$I" >> $LOGFILE
 
@@ -375,8 +364,7 @@ for F in `find $SOURCE -iname "*.c" -exec grep -lin snapshot {} \;`; do
             log_table $F
             texi_table $F
 
-
-        done
+        done < <(grep -i "snapshot module" "$F")
 
     fi
 
