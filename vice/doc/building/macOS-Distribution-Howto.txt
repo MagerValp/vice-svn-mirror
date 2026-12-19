@@ -86,7 +86,25 @@ build. Sorry :(
    notarisation process for the offical VICE dmg files.
 
 --------------------------------------------------------------------------------
-Notarisation script
+Notarisation script with credentials stored in keychain
+--------------------------------------------------------------------------------
+
+#!/bin/bash
+set -o errexit
+set -o nounset
+
+# verify that the signing looks ok
+codesign -vvv --deep --strict "$1"
+
+xcrun notarytool submit \
+   --keychain-profile "notarytool-password" \
+   --wait \
+   "$1" \
+
+xcrun stapler staple "$1"
+
+--------------------------------------------------------------------------------
+Notarisation script with plain text credentials
 --------------------------------------------------------------------------------
 
 #!/bin/bash
@@ -95,41 +113,19 @@ set -o nounset
 
 APPLE_ID_EMAIL="<your apple ID email address>"
 NOTARISATION_PASSWORD="<a single app password for your apple ID>"
-NOTARISATION_PROVIDER="<your asc provider, see below>"
-
-#
-# You don't need the --asc-provider part if your apple ID is only in one team.
-#
+APPLE_TEAM_ID="<your team ID>"
 
 # verify that the signing looks ok
 codesign -vvv --deep --strict "$1"
 
 OUTPUT="$(mktemp)"
-xcrun altool --notarize-app \
-             --primary-bundle-id "$1" \
-             --username "$APPLE_ID_EMAIL" \
-             --password "$NOTARISATION_PASSWORD" \
-             --asc-provider "$NOTARISATION_PROVIDER" \
-             --file "$1" \
-             2>&1 | tee "$OUTPUT"
-UUID=$(awk '/RequestUUID/ { print $3 }' "$OUTPUT")
-
-if [ -z "$UUID" ]
-then
-    echo "ERROR: Failed to capture RequestUUID from xcrun output".
-    exit 1
-fi
-
-echo "Waiting for Status: success"
-
-while [ -z "$(grep "Status: success" "$OUTPUT")" ]
-do
-    sleep 10
-    xcrun altool --notarization-info "$UUID" \
-                 -u "$APPLE_ID_EMAIL" \
-                 -p "$NOTARISATION_PASSWORD" \
-                 2>&1 | tee "$OUTPUT"
-done
+xcrun notarytool submit \
+   --apple-id "$APPLE_ID_EMAIL" \
+   --password "$NOTARISATION_PASSWORD" \
+   --team-id "$APPLE_TEAM_ID" \
+   --wait \
+   "$1" \
+   2>&1 | tee "$OUTPUT"
 
 xcrun stapler staple "$1"
 

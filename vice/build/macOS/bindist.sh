@@ -22,14 +22,31 @@ fi
 if [ -z "$CODE_SIGN_ID" ]; then
     err "Missing env CODE_SIGN_ID. Set to something like 'Developer ID Application: <NAME> (<ID>)', try $ security find-identity -v -p codesigning"
 fi
-if [ -z "$APPLE_ID_EMAIL" ]; then
-    err "Missing env APPLE_ID_EMAIL. Set to your apple ID email address"
-fi
-if [ -z "$APPLE_TEAM_ID" ]; then
-    err "Missing env APPLE_TEAM_ID. Get it from https://developer.apple.com/account#MembershipDetailsCard"
-fi
+# If no password is provided see if there's a notarytool profile in the keychain
 if [ -z "$APPLE_NOTARISATION_PASSWORD" ]; then
-    err "Missing env APPLE_NOTARISATION_PASSWORD. NOT YOUR APPLE ID PASSWORD. Refer to https://support.apple.com/en-us/102654"
+    if xcrun notarytool history --keychain-profile "notarytool-password" &>/dev/null; then
+        export APPLE_NOTARISATION_PASSWORD="keychain:notarytool-password"
+    fi
+fi
+# Use a keychain profile if specified, otherwise expect plain text credentials
+if [[ "$APPLE_NOTARISATION_PASSWORD" == keychain:* ]]; then
+    profile="${APPLE_NOTARISATION_PASSWORD#keychain:}"
+    if ! xcrun notarytool history --keychain-profile "$profile" &>/dev/null; then
+        err "No valid credentials for notarytool profile '$profile' found in keychain"
+    fi
+    echo "Using notarisation credentials from keychain profile '$profile'"
+else
+    if [ -z "$APPLE_NOTARISATION_PASSWORD" ]; then
+        >&2 echo "Missing env APPLE_NOTARISATION_PASSWORD. NOT YOUR APPLE ID PASSWORD."
+        >&2 echo "Use keychain:notarytool-password as the value to use notarytool credentials stored in keychain"
+        err "Refer to https://developer.apple.com/documentation/security/customizing-the-notarization-workflow"
+    fi
+    if [ -z "$APPLE_ID_EMAIL" ]; then
+        err "Missing env APPLE_ID_EMAIL. Set to your apple ID email address"
+    fi
+    if [ -z "$APPLE_TEAM_ID" ]; then
+        err "Missing env APPLE_TEAM_ID. Get it from https://developer.apple.com/account#MembershipDetailsCard"
+    fi
 fi
 
 set -o nounset
@@ -51,13 +68,21 @@ echo "Build Dir: $BUILD_DIR"
 
 function notarise {
     OUTPUT="$(mktemp)"
-    xcrun notarytool submit \
-        --apple-id "$APPLE_ID_EMAIL" \
-        --password "$APPLE_NOTARISATION_PASSWORD" \
-        --team-id "$APPLE_TEAM_ID" \
-        --wait \
-        "$1" \
-        2>&1 | tee "$OUTPUT"
+    if [[ "$APPLE_NOTARISATION_PASSWORD" == keychain:* ]]; then
+        xcrun notarytool submit \
+            --keychain-profile "${APPLE_NOTARISATION_PASSWORD#keychain:}" \
+            --wait \
+            "$1" \
+            2>&1 | tee "$OUTPUT"
+    else
+        xcrun notarytool submit \
+            --apple-id "$APPLE_ID_EMAIL" \
+            --password "$APPLE_NOTARISATION_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait \
+            "$1" \
+            2>&1 | tee "$OUTPUT"
+    fi
 
     xcrun stapler staple "$1"
 }
